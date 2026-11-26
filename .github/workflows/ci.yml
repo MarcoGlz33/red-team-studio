@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Compile check
+        run: python -m compileall -q app tests
+
+      # Offline only: mocked providers, temporary databases, sockets blocked.
+      # Live checks (tests/live_local_check.py --approve-*) are never run here.
+      - name: Backend tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Live-check fixtures (no network)
+        run: python tests/live_local_check.py --self-check
+
+      - name: UI tests
+        run: node tests/test_ui.js

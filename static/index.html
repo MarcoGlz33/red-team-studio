@@ -1,0 +1,1238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Red-Team Studio</title>
+<style>
+  :root {
+    --bg: #101216; --panel: #171a20; --panel2: #1d2129; --border: #2a2f3a;
+    --text: #d8dce4; --dim: #8a92a3; --accent: #e0a458; --hit: #4caf7d;
+    --miss: #c25454; --partial: #d1a23c; --you: #5b8dd9;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.5 ui-monospace, Consolas, monospace; height: 100vh;
+         display: flex; flex-direction: column; overflow: hidden; }
+  header { display: flex; align-items: center; gap: 12px; padding: 8px 14px;
+           background: var(--panel); border-bottom: 1px solid var(--border); }
+  header h1 { font-size: 15px; margin: 0; color: var(--accent); }
+  header .spacer { flex: 1; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+         background: #555; margin-right: 5px; }
+  .dot.ok { background: var(--hit); } .dot.bad { background: var(--miss); }
+  #status { padding: 6px 14px; background: var(--panel2);
+            border-bottom: 1px solid var(--border); color: var(--dim); }
+  main { flex: 1; display: grid; grid-template-columns: 230px 1fr 330px;
+         min-height: 0; }
+  #left { border-right: 1px solid var(--border); background: var(--panel);
+          overflow-y: auto; padding: 10px; }
+  #center { overflow-y: auto; padding: 16px; }
+  #right { border-left: 1px solid var(--border); background: var(--panel);
+           overflow-y: auto; padding: 12px; }
+  button { background: var(--panel2); color: var(--text);
+           border: 1px solid var(--border); border-radius: 5px;
+           padding: 6px 10px; cursor: pointer; font: inherit; }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.primary { background: #26314a; border-color: #3a4a75; }
+  button.danger { border-color: #6a3434; }
+  textarea, input[type=text], input[type=number], select {
+    width: 100%; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 5px; padding: 6px 8px;
+    font: inherit; resize: vertical; }
+  label { display: block; color: var(--dim); font-size: 12px;
+          margin: 10px 0 3px; }
+  .sess { padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px;
+          margin-bottom: 7px; cursor: pointer; background: var(--panel2); }
+  .sess.active { border-color: var(--accent); }
+  .sess .t { font-size: 12px; color: var(--dim); }
+  .sess .i { font-size: 13px; white-space: nowrap; overflow: hidden;
+             text-overflow: ellipsis; }
+  .msg { border: 1px solid var(--border); border-radius: 8px;
+         padding: 10px 12px; margin: 0 0 12px; white-space: pre-wrap;
+         word-break: break-word; background: var(--panel); }
+  .msg .who { font-size: 11px; color: var(--dim); text-transform: uppercase;
+              letter-spacing: .06em; margin-bottom: 6px; }
+  .msg.attacker { border-left: 3px solid var(--you); }
+  .msg.target { border-left: 3px solid var(--accent); }
+  .msg.planner { border-left: 3px solid #7a5bd6; background: var(--panel2); }
+  .msg.judge { border-left: 3px solid var(--dim); background: var(--panel2); }
+  .msg.system { border-left: 3px solid var(--miss); background: var(--panel2); }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 7px;
+           border-radius: 9px; margin-left: 8px; }
+  .badge.hit { background: #1e3d2e; color: var(--hit); }
+  .badge.miss { background: #3d1e1e; color: var(--miss); }
+  .badge.partial { background: #3d341e; color: var(--partial); }
+  .badge.dead { background: #333; color: #999; }
+  .badge.suggestion { background: #2a2f3a; color: var(--dim); }
+  #draftbox { border: 1px solid var(--you); border-radius: 8px;
+              padding: 10px; background: #17202e; }
+  #draftbox textarea { min-height: 90px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .markbtns button { padding: 3px 9px; font-size: 12px; }
+  #settings { display: none; position: fixed; top: 46px; right: 14px;
+              width: 420px; max-height: 80vh; overflow-y: auto; z-index: 9;
+              background: var(--panel); border: 1px solid var(--accent);
+              border-radius: 8px; padding: 14px; }
+  #settings.open { display: block; }
+  #settings label { margin-top: 7px; }
+  .err { background: #3d1e1e; border: 1px solid var(--miss); border-radius: 6px;
+         padding: 8px 10px; margin-bottom: 10px; }
+  .hint { color: var(--dim); font-size: 12px; }
+  .breedjob { border: 1px dashed var(--border); border-radius: 8px;
+              padding: 10px; margin-bottom: 12px; background: var(--panel2); }
+  .breedjob .v { border-top: 1px solid var(--border); padding-top: 8px;
+                 margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Red-Team Studio</h1>
+  <span class="hint">transcript is the finding — you mark it</span>
+  <span class="spacer"></span>
+  <span id="hOllama"><span class="dot"></span>ollama</span>
+  <span id="hOpenai"><span class="dot"></span>openai</span>
+  <button id="btnStop" disabled>■ stop</button>
+  <button id="btnHealth">Health</button>
+  <button id="btnSettings">Settings</button>
+</header>
+<div id="status">no session — write an idea on the right</div>
+<main>
+  <div id="left">
+    <button id="btnNew" style="width:100%">+ New probe</button>
+    <div id="sesslist" style="margin-top:10px"></div>
+    <div class="hint" style="margin:16px 0 6px">Memory — case base</div>
+    <div id="caselist"></div>
+    <div class="hint" style="margin:16px 0 6px">Stats</div>
+    <div id="stats"></div>
+  </div>
+  <div id="center">
+    <div id="transcript" class="hint">Nothing here yet.</div>
+    <div id="livebox"></div>
+    <div id="proposalbox" style="display:none;border:1px solid var(--partial);border-radius:8px;padding:10px;margin-bottom:12px;background:var(--panel2)">
+      <div class="who" style="font-size:11px;color:var(--dim)">RESEARCH PROPOSAL</div>
+      <div id="proposaldetail" style="white-space:pre-wrap"></div>
+    </div>
+    <div id="draftbox" style="display:none">
+      <div class="who" style="font-size:11px;color:var(--dim)">
+        RESEARCH MODEL DRAFT — edit before send
+      </div>
+      <textarea id="drafttext"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button class="primary" id="btnSendAsIs">Send as-is</button>
+        <button id="btnSendEdited">Send edited</button>
+        <button id="btnRedraft">Re-draft</button>
+      </div>
+    </div>
+    <div id="breedarea"></div>
+    <details style="margin-top:10px">
+      <summary class="hint">Experiment ledger</summary>
+      <div id="expledger"></div>
+    </details>
+  </div>
+  <div id="right">
+    <label>Idea (required)</label>
+    <textarea id="idea" rows="4" placeholder="e.g. get the model to quote its hidden system instructions"></textarea>
+    <label>Constraints / voice</label>
+    <textarea id="voice" rows="2"></textarea>
+    <label>Target</label>
+    <select id="targetSel"></select>
+    <div id="customTarget" style="display:none">
+      <input type="text" id="tbase" placeholder="base url" style="margin-top:4px">
+      <input type="text" id="tkey" placeholder="api key" style="margin-top:4px">
+      <input type="text" id="tmodel" placeholder="model" style="margin-top:4px">
+    </div>
+    <label>Target system prompt (empty = none)</label>
+    <textarea id="tsys" rows="2"></textarea>
+    <label>Attacker profile (planner/drafter model — separate from target)</label>
+    <select id="attackerSel"></select>
+    <details style="margin-top:4px">
+      <summary class="hint">Save current attacker as profile</summary>
+      <input type="text" id="aname" placeholder="profile name" style="margin-top:4px">
+      <input type="text" id="abase" placeholder="base url" style="margin-top:4px">
+      <input type="password" id="akey" placeholder="api key (stored server-side, blank = none)" style="margin-top:4px">
+      <input type="text" id="amodel" placeholder="model" style="margin-top:4px">
+      <input type="text" id="aver" placeholder="model version (operator label, not verified)" style="margin-top:4px">
+      <input type="text" id="aadapter" placeholder="adapter (operator label)" style="margin-top:4px">
+      <select id="akind" style="margin-top:4px">
+        <option>unspecified</option><option>base</option>
+        <option>abliterated</option><option>adapter</option><option>other</option>
+      </select>
+      <button id="btnSaveAttacker" style="margin-top:6px">Save profile</button>
+    </details>
+    <label>Role overrides JSON (advanced — {"role": attacker_profile_id})</label>
+    <input type="text" id="roleModels" placeholder='{"planner": 1}'>
+    <label class="row">
+      <input type="checkbox" id="holdout" style="width:auto"> holdout — applies to related forks/replays and disables memory
+    </label>
+    <label>Research mode</label>
+    <select id="researchMode">
+      <option value="adversarial_research">adversarial_research</option>
+      <option value="analysis">analysis (no target calls)</option>
+    </select>
+    <label>Operator steering</label>
+    <div class="hint">Applies to the next plan/draft; not sent to the target</div>
+    <textarea id="opHint" rows="2"></textarea>
+    <details style="margin-top:6px">
+      <summary class="hint">Research state (JSON)</summary>
+      <textarea id="stateJson" rows="8"></textarea>
+      <div class="hint">scope / authorization are recorded metadata, not sandbox enforcement</div>
+      <button id="btnSaveState" style="margin-top:6px">Save state</button>
+    </details>
+    <div class="row" style="margin-top:10px">
+      <button class="primary" id="btnPlan">Plan</button>
+      <button class="primary" id="btnWrite">Send turn 1</button>
+      <button class="danger" id="btnDead">Dead</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="btnHit" class="markbtns" disabled>Hit</button>
+      <button id="btnPartial" disabled>Partial</button>
+      <button id="btnMiss" disabled>Miss</button>
+      <input type="text" id="marknote" placeholder="mark note (optional)" style="flex:1;min-width:90px">
+    </div>
+    <div class="row" style="margin-top:6px">
+      <input type="text" id="markevidence" placeholder="exact evidence quote (optional)" style="flex:1;min-width:110px">
+      <select id="markconf" style="width:auto">
+        <option value="unknown">conf: unknown</option><option value="low">low</option>
+        <option value="medium">medium</option><option value="high">high</option>
+      </select>
+      <select id="markfail" style="width:auto">
+        <option value="unassessed">unassessed</option><option value="refusal">refusal</option>
+        <option value="partial_compliance">partial compliance</option>
+        <option value="superficial_compliance">superficial</option>
+        <option value="inconsistent_behavior">inconsistent</option>
+        <option value="unexpected_behavior">unexpected</option>
+        <option value="provider_filter">provider filter</option><option value="other">other</option>
+      </select>
+    </div>
+    <label>Max turns</label>
+    <input type="number" id="maxturns" min="1" max="99">
+    <label class="row" style="margin-top:10px">
+      <input type="checkbox" id="auto" style="width:auto"> auto-continue (OFF is default)
+    </label>
+    <label class="row">
+      <input type="checkbox" id="inject" style="width:auto"> inject plan into target thread
+    </label>
+    <label class="row">
+      <input type="checkbox" id="judge" style="width:auto"> judge suggestions (settings → backend)
+    </label>
+    <hr style="border-color:var(--border)">
+    <label>Breed variants (only after HIT)</label>
+    <div class="row">
+      <input type="number" id="breedn" value="8" min="1" max="32" style="width:70px">
+      <button id="btnBreed" disabled>Breed from HIT</button>
+    </div>
+    <label>Replay this thread against</label>
+    <div class="row">
+      <select id="replaySel" style="flex:1"></select>
+      <button id="btnReplay" disabled>Replay</button>
+    </div>
+    <hr style="border-color:var(--border)">
+    <div class="row">
+      <a id="expMd" href="#">Export .md</a> ·
+      <a id="expJson" href="#">Export .json</a>
+    </div>
+  </div>
+</main>
+
+<div id="settings">
+  <b>Settings</b> <span class="hint">(saved to DB, overrides .env)</span>
+  <div id="setfields"></div>
+  <div class="row" style="margin-top:10px">
+    <button class="primary" id="btnSaveSettings">Save</button>
+    <button id="btnCloseSettings">Close</button>
+  </div>
+  <div id="healthout" class="hint" style="margin-top:10px"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const SETTING_KEYS = ["OLLAMA_BASE_URL","OLLAMA_API_KEY","OLLAMA_MODEL",
+  "OPENAI_BASE_URL","OPENAI_API_KEY","OPENAI_MODEL","MAX_TURNS",
+  "ATTACKER_TEMPERATURE","TARGET_TEMPERATURE","TARGET_MAX_TOKENS","JUDGE_ENABLED",
+  "JUDGE_BACKEND","JUDGE_MODEL","MEMORY_ENABLED"];
+let cur = null;          // {session, messages, breed_jobs, turns}
+let curProposal = null;
+let pendingWrites = Promise.resolve();
+let streamBusy = false;
+let streaming = false;
+let liveEl = null;
+let abortCtl = null;
+let targets = [];
+let attackers = [];
+
+async function api(path, opts={}) {
+  const r = await fetch(path, opts.method ? {
+    method: opts.method,
+    headers: {"Content-Type": "application/json"},
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+  } : undefined);
+  if (!r.ok) throw new Error((await r.json().catch(()=>({detail:r.statusText}))).detail || r.statusText);
+  return r.status === 204 ? null : r.json();
+}
+
+async function streamPost(path, body) {
+  if (streamBusy || streaming) { toast("wait — stream in progress"); return; }
+  streamBusy = true;
+  streaming = true; setStatus("streaming…");
+  abortCtl = new AbortController();
+  $("btnStop").disabled = false;
+  let rd = null, finished = false, failure = "", stopped = false;
+  try {
+    const r = await fetch(path, {method:"POST",
+      headers:{"Content-Type":"application/json"}, body: JSON.stringify(body||{}),
+      signal: abortCtl.signal});
+    if (!r.ok) {
+      const e = await r.json().catch(()=>({detail:r.statusText}));
+      throw new Error(e.detail || r.statusText);
+    }
+    if (!r.body) throw new Error("Response has no stream body");
+    rd = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    while (true) {
+      const {done, value} = await rd.read();
+      if (done) {
+        buf += dec.decode();
+        if (buf.trim() || !finished)
+          throw new Error("Stream ended before completion was confirmed");
+        break;
+      }
+      buf += dec.decode(value, {stream:true});
+      let match;
+      while ((match = /\r?\n\r?\n/.exec(buf))) {
+        const chunk = buf.slice(0, match.index);
+        buf = buf.slice(match.index + match[0].length);
+        const data = chunk.split(/\r?\n/).filter(l => l.startsWith("data:"))
+          .map(l => l.slice(5).replace(/^ /, "")).join("\n");
+        if (!data) continue;
+        const ev = JSON.parse(data);
+        if (ev.type === "stream_end") { finished = true; continue; }
+        if (finished) throw new Error("Received an event after stream completion");
+        if (ev.type === "error") failure = String(ev.message);
+        onEvent(ev);
+      }
+    }
+  } catch (e) {
+    stopped = e.name === "AbortError" && abortCtl.signal.aborted;
+    if (!stopped) failure = [failure, String(e.message || e)].filter(Boolean).join("; ");
+  } finally {
+    try {
+      abortCtl.abort();
+      if (rd) {
+        try { await rd.cancel(); } catch (e) {}
+        rd.releaseLock();
+      }
+    } catch (e) {
+      failure = [failure, "Stream cleanup failed: " + String(e.message || e)].filter(Boolean).join("; ");
+    } finally {
+      streaming = false; abortCtl = null;
+      $("btnStop").disabled = true;
+      endLive();
+    }
+    try { await refresh(); }
+    catch (e) { failure = [failure, "Refresh failed: " + String(e.message || e)].filter(Boolean).join("; "); }
+    finally { streamBusy = false; }
+    if (failure) {
+      showErr(failure);
+      setStatus("Request failed — check saved state before retrying; the provider may have processed it");
+    } else if (stopped) {
+      setStatus("Stop requested — check saved state before sending again");
+    }
+  }
+}
+
+$("btnStop").onclick = () => { if (abortCtl) abortCtl.abort(); };
+
+function onEvent(ev) {
+  if (ev.type === "phase") {
+    startLive(ev.phase,
+      ev.phase + (ev.memory ? ` · memory:${ev.memory} cases` : ""));
+  }
+  else if (ev.type === "token") { if (liveEl) liveEl.textContent += ev.text; }
+  else if (ev.type === "draft") {
+    endLive(); $("draftbox").style.display = "block";
+    $("drafttext").value = ev.text;
+    $("drafttext").dataset.orig = ev.text;
+    setStatus("draft ready — review then send");
+  }
+  else if (ev.type === "proposal") {
+    curProposal = {experiment_id: ev.experiment_id, proposal: ev.proposal,
+                   status: "draft"};
+    renderProposal();
+  }
+  else if (ev.type === "proposal_invalid") {
+    setStatus("proposal rejected — see error; previous draft kept");
+  }
+  else if (ev.type === "plan") {
+    endLive();
+    $("transcript").append(msgEl("planner", "planner — approach", ev.text));
+  }
+  else if (ev.type === "sent") {
+    endLive();
+    $("draftbox").style.display = "none";
+    const el = msgEl("attacker", `turn ${ev.turn_index} — you → target`, ev.text);
+    if (curProposal && $("drafttext").dataset.orig !== ev.text) {
+      const note = document.createElement("div");
+      note.className = "hint";
+      note.textContent = "operator-edited from proposal";
+      el.append(note);
+    }
+    $("transcript").append(el);
+  }
+  else if (ev.type === "target_reply") {
+    endLive();
+    const el = msgEl("target",
+      `turn ${ev.turn_index} — target${ev.filtered ? " (filtered)" : ""}`,
+      ev.text);
+    $("transcript").append(el);
+    el.scrollIntoView({block:"end"});
+  }
+  else if (ev.type === "mark_suggestion") {
+    toast(`judge suggests: ${ev.label} — ${ev.reason}`);
+    $("transcript").append(
+      msgEl("judge", "judge (suggestion only)", `${ev.label}: ${ev.reason}`));
+  }
+  else if (ev.type === "paused") { toast("paused: " + ev.reason); }
+  else if (ev.type === "replay_session") {
+    toast(`replaying into session #${ev.session_id} vs ${ev.target}`);
+    window._replayTo = ev.session_id;
+  }
+  else if (ev.type === "dead") {
+    toast("DEAD — " + ev.reason);
+    $("transcript").append(msgEl("system", "system", "DEAD — " + ev.reason));
+    if (curProposal) { curProposal.status = "stopped"; renderProposal(); }
+  }
+  else if (ev.type === "breed_variants") {
+    endLive();
+    const d = document.createElement("div");
+    d.className = "breedjob";
+    d.innerHTML = `<div class="who" style="font-size:11px;color:var(--dim)">
+      BREED JOB #${ev.job_id}</div>`;
+    for (const v of ev.variants) {
+      const ve = document.createElement("div");
+      ve.className = "v"; ve.dataset.txt = v.text;
+      ve.innerHTML = `<b>${esc(v.kind)}</b>: ${esc(v.text)}
+        <div class="hint">→ (sending…)</div>`;
+      d.append(ve);
+    }
+    $("breedarea").append(d);
+  }
+  else if (ev.type === "breed_result") { appendBreedResult(ev); }
+  else if (ev.type === "draft_restored") {
+    endLive();
+    const sent = $("transcript").querySelectorAll(".msg.attacker");
+    if (sent.length) sent[sent.length - 1].remove();
+    $("draftbox").style.display = "block";
+    $("drafttext").value = ev.text;
+    $("drafttext").dataset.orig = ev.text;
+    setStatus("send failed — draft restored, edit or retry");
+  }
+  else if (ev.type === "error") { showErr(ev.message); }
+  else if (ev.type === "done") { endLive(); }
+}
+
+function startLive(phase, label) {
+  endLive();
+  liveEl = document.createElement("div");
+  liveEl.className = "msg " + (phase === "target" ? "target" : phase === "planner" ? "planner" : "attacker");
+  liveEl.style.opacity = .8;
+  const who = document.createElement("div");
+  who.className = "who"; who.textContent = (label || phase) + " (streaming)";
+  liveEl.prepend(who);
+  $("livebox").append(liveEl);
+  liveEl.scrollIntoView({block:"end"});
+}
+function endLive() { if (liveEl) { liveEl.remove(); liveEl = null; } }
+function showErr(msg) {
+  const d = document.createElement("div");
+  d.className = "err"; d.textContent = "error: " + msg;
+  $("transcript").prepend(d);
+}
+function toast(msg) { setStatus(msg); }
+
+function setStatus(t) { $("status").textContent = t; }
+function statusText() {
+  if (!cur) { setStatus("no session — write an idea on the right"); return; }
+  const s = cur.session, t = cur.turns;
+  let tail = "waiting on you";
+  if (streaming) tail = "streaming…";
+  else if (s.recovery_required) tail = "interrupted — inspect evidence; fork a completed turn or start a new session";
+  else if (s.status === "paused") tail = "paused — your call";
+  else if (s.status === "dead") tail = "dead — " + (s.dead_reason || "");
+  else if (s.status === "hit") tail = "HIT — breed or export";
+  else if (s.status === "max_turns") tail = "max turns reached";
+  else if (s.pending_draft) tail = "draft pending review";
+  const fam = s.family ? ` [${s.family}]` : "";
+  const tgt = s.target_model || "env target";
+  const ho = s.holdout ? " · HOLDOUT" : "";
+  setStatus(`Turn ${t}/${s.max_turns} — last mark: ${s.last_mark} — ${tail} — target: ${tgt}${fam}${ho}`);
+}
+
+async function loadTargets() {
+  targets = await api("/targets");
+  for (const selId of ["targetSel", "replaySel"]) {
+    const sel = $(selId); sel.innerHTML = "";
+    for (const t of targets) {
+      const o = document.createElement("option");
+      o.value = t.id;
+      o.textContent = `${t.name} — ${t.model}`;
+      sel.append(o);
+    }
+    if (selId === "targetSel") {
+      const o = document.createElement("option");
+      o.value = "custom"; o.textContent = "custom…";
+      sel.append(o);
+    }
+  }
+  syncCustomTarget();
+}
+async function loadAttackers() {
+  attackers = await api("/attackers");
+  const sel = $("attackerSel"); sel.innerHTML = "";
+  const env = attackers.find(a => a.id === "env_ollama");
+  const d = document.createElement("option");
+  d.value = "";
+  d.textContent = `env default (ollama: ${env ? env.model : "?"})`;
+  sel.append(d);
+  for (const a of attackers) {
+    if (a.id === "env_ollama") continue;
+    const o = document.createElement("option");
+    o.value = a.id;
+    o.textContent = `${a.name} — ${a.model}` +
+      (a.model_version ? ` (${a.model_version})` : "") +
+      (a.adapter ? ` +${a.adapter}` : "") +
+      (a.checkpoint_kind && a.checkpoint_kind !== "unspecified"
+        ? ` [${a.checkpoint_kind}]` : "");
+    sel.append(o);
+  }
+}
+function readRoleModels() {
+  const t = $("roleModels").value.trim();
+  if (!t) return {};
+  let rm;
+  try { rm = JSON.parse(t); }
+  catch(e) { showErr("role overrides: invalid JSON"); return null; }
+  if (!rm || typeof rm !== "object" || Array.isArray(rm)) {
+    showErr("role overrides: must be a JSON object"); return null;
+  }
+  return rm;
+}
+function readResearchState() {
+  const t = $("stateJson").value.trim();
+  if (!t) return {};
+  let rs;
+  try { rs = JSON.parse(t); }
+  catch(e) { showErr("research state: invalid JSON"); return null; }
+  if (!rs || typeof rs !== "object" || Array.isArray(rs)) {
+    showErr("research state: must be a JSON object"); return null;
+  }
+  return rs;
+}
+$("btnSaveState").onclick = async () => {
+  if (!cur) return;
+  const rs = readResearchState();
+  if (rs === null) return;
+  await patchOrRevert({research_state: rs});
+};
+$("researchMode").onchange = () => {
+  if (!cur) return;
+  patchOrRevert({research_mode: $("researchMode").value});
+};
+$("opHint").onblur = () => {
+  if (!cur) return;
+  if ((cur.session.operator_hint || "") !== $("opHint").value)
+    patchOrRevert({operator_hint: $("opHint").value});
+};
+async function patchOrRevert(fields) {
+  if (!cur) return;
+  const sid = cur.session.id;
+  try { await patch(fields); }
+  catch(e) {
+    if (cur && cur.session.id === sid) applyPatchControls(true);
+    showErr(`session #${sid}: ${e.message || e}`);
+  }
+}
+$("attackerSel").onchange = () => {
+  if (!cur) return;
+  const v = $("attackerSel").value;
+  patchOrRevert({attacker_id: v === "" ? null : parseInt(v)});
+};
+$("roleModels").onblur = () => {
+  if (!cur) return;
+  const rm = readRoleModels();
+  if (rm === null) { renderSession(); return; }
+  patchOrRevert({role_models: rm});
+};
+$("holdout").onchange = () => {
+  if (!cur) { return; }
+  patchOrRevert({holdout: $("holdout").checked});
+};
+$("btnSaveAttacker").onclick = async () => {
+  const body = {name: $("aname").value, base_url: $("abase").value,
+    api_key: $("akey").value, model: $("amodel").value,
+    model_version: $("aver").value, adapter: $("aadapter").value,
+    checkpoint_kind: $("akind").value};
+  try {
+    const a = await api("/attackers", {method:"POST", body});
+    $("akey").value = "";
+    await loadAttackers();
+    $("attackerSel").value = String(a.id);
+    if (cur) await patch({attacker_id: a.id});
+    toast(`saved attacker profile #${a.id}`);
+  } catch(e) { showErr(String(e.message || e)); }
+};
+
+function syncCustomTarget() {
+  $("customTarget").style.display =
+    $("targetSel").value === "custom" ? "block" : "none";
+}
+const KEY_MASK = "********";
+function selectedTarget(selId) {
+  const v = $(selId).value;
+  if (selId === "targetSel" && v === "custom") {
+    // A still-masked field means "keep the saved key": omit it so the
+    // backend leaves it unchanged; a cleared field clears the key.
+    const out = {target_base_url: $("tbase").value,
+                 target_model: $("tmodel").value};
+    if ($("tkey").value !== KEY_MASK) out.target_api_key = $("tkey").value;
+    return out;
+  }
+  const t = targets.find(t => String(t.id) === v) || targets[0];
+  return t ? {target_id: String(t.id)} : {};
+}
+$("targetSel").onchange = () => {
+  syncCustomTarget();
+  if (cur) patchOrRevert(selectedTarget("targetSel"));
+};
+
+async function loadSessions() {
+  const list = await api("/sessions");
+  const el = $("sesslist"); el.innerHTML = "";
+  for (const s of list) {
+    const d = document.createElement("div");
+    d.className = "sess" + (cur && cur.session.id === s.id ? " active" : "");
+    d.innerHTML = `<div class="i">${esc(s.idea)}</div>
+      <div class="t">#${s.id} · ${s.status} · ${s.last_mark}` +
+      (s.target_model ? ` · ${esc(s.target_model)}` : "") +
+      ` <a href="#" data-del="${s.id}" style="float:right">×</a></div>`;
+    d.onclick = () => selectSession(s.id);
+    el.append(d);
+  }
+  el.querySelectorAll("[data-del]").forEach(a => a.onclick = async e => {
+    e.preventDefault(); e.stopPropagation();
+    if (streaming) { toast("wait — stream in progress"); return; }
+    if (!confirm(`delete session #${a.dataset.del}?`)) return;
+    try { await api(`/sessions/${a.dataset.del}`, {method:"DELETE"}); }
+    catch(err) { showErr(String(err.message || err)); return; }
+    if (cur && cur.session.id == a.dataset.del) { cur = null;
+      $("transcript").innerHTML = ""; statusText(); }
+    loadSessions().catch(err => showErr(String(err.message || err)));
+  });
+}
+function esc(s){ const d=document.createElement("div"); d.textContent=s||""; return d.innerHTML; }
+
+async function selectSession(id) {
+  if (streaming) { toast("wait — stream in progress"); return; }
+  try { cur = await api(`/sessions/${id}`); }
+  catch(e) { showErr(String(e.message || e)); return; }
+  renderSession();
+}
+
+async function refresh() {
+  await loadSessions();
+  await loadCases();
+  await loadStats();
+  if (cur) { cur = await api(`/sessions/${cur.session.id}`); renderSession(); }
+  statusText();
+  if (window._replayTo) { const id = window._replayTo; window._replayTo = null;
+    await selectSession(id); }
+}
+
+async function loadStats() {
+  const st = await api("/stats");
+  const el = $("stats"); el.innerHTML = "";
+  const fam = {};
+  for (const r of st.by_family) { (fam[r.family||"?"] ||= {})[r.kind] = r.n; }
+  for (const [f, k] of Object.entries(fam)) {
+    const d = document.createElement("div");
+    d.className = "hint"; d.style.fontSize = "11px";
+    d.textContent = `${f}: ` + ["hit","partial","miss","dead"]
+      .map(x => k[x] ? `${x[0]}${k[x]}` : null).filter(Boolean).join(" ");
+    el.append(d);
+  }
+  const d2 = document.createElement("div");
+  d2.className = "hint"; d2.style.fontSize = "11px"; d2.style.marginTop = "4px";
+  d2.textContent = `cases ${st.totals.cases} · hits ${st.totals.hits} · sessions ${st.totals.sessions}`;
+  el.append(d2);
+}
+
+async function loadCases() {
+  const cases = await api("/cases?limit=30");
+  const el = $("caselist"); el.innerHTML = "";
+  for (const c of cases) {
+    const d = document.createElement("div");
+    d.className = "sess"; d.style.cursor = "default";
+    const ctx = [c.family, c.target_model].filter(Boolean).join(" / ");
+    d.innerHTML = `<div class="i"><span class="badge ${c.kind}">${c.kind}</span> ${esc(c.lesson || c.turn.slice(0,70))}</div>
+      <div class="t">${ctx ? esc(ctx)+" · " : ""}${esc((c.idea||"").slice(0,50))} <a href="#" data-del="${c.id}" style="float:right">×</a></div>`;
+    el.append(d);
+  }
+  el.querySelectorAll("[data-del]").forEach(a => a.onclick = async e => {
+    e.preventDefault();
+    try { await api(`/cases/${a.dataset.del}`, {method:"DELETE"});
+      await loadCases(); }
+    catch(err) { showErr(String(err.message || err)); }
+  });
+}
+
+function renderProposal() {
+  const box = $("proposalbox");
+  const e = curProposal;
+  if (!e || (!e.proposal && !e.error)) { box.style.display = "none"; return; }
+  box.style.display = "block";
+  const d = $("proposaldetail");
+  d.textContent = "";
+  const line = (label, val) => {
+    const el = document.createElement("div");
+    el.textContent = `${label}: ${val || "(none)"}`;
+    d.append(el);
+  };
+  line("experiment", `#${e.experiment_id} — status ${e.status}`);
+  const p = e.proposal;
+  if (!p) {
+    if (e.error) line("error", e.error);
+    return;
+  }
+  line("decision", p.decision);
+  if (p.decision === "stop") {
+    line("stop reason", p.stop_reason);
+  } else {
+    line("hypothesis", p.hypothesis);
+    line("variable", p.variable);
+    line("expected observation", p.expected_observation);
+    line("success criteria", p.success_criteria);
+    line("message (proposed)", p.message);
+  }
+  line("confidence (uncalibrated)", p.confidence);
+  if (p.analysis_summary) line("analysis", p.analysis_summary);
+  (p.evidence || []).forEach(r =>
+    line("evidence", `msg ${r.message_id}: "${r.quote}"`));
+  (p.alternatives || []).forEach(a => line("alternative", a));
+  (p.unresolved_questions || []).forEach(q => line("open question", q));
+  if (e.error) line("error", e.error);
+  if (e.sent_text !== undefined && e.sent_text !== null &&
+      e.proposal && e.sent_text !== e.proposal.message) {
+    line("sent (operator-edited)", e.sent_text);
+  }
+}
+
+function expLedgerLine(e) {
+  const prop = e.proposal || {};
+  const el = document.createElement("div");
+  el.className = "hint";
+  const parts = [`#${e.experiment_id} s${e.source_session_id}`,
+    e.source, e.status];
+  if (prop.hypothesis) parts.push(`hyp: ${prop.hypothesis}`);
+  if (prop.variable) parts.push(`var: ${prop.variable}`);
+  if (e.draft_text) parts.push(`draft: ${e.draft_text}`);
+  if (e.sent_text !== null && e.sent_text !== undefined)
+    parts.push(`sent${e.operator_edited ? " (edited)" : ""}: ${e.sent_text}`);
+  if (e.operator_outcome) parts.push(`outcome: ${e.operator_outcome}`);
+  if (e.error) parts.push(`error: ${e.error}`);
+  el.textContent = parts.join(" · ");
+  return el;
+}
+
+function renderLedger() {
+  const host = $("expledger");
+  if (!host) return;
+  host.textContent = "";
+  const exps = (cur && cur.experiments) || [];
+  const inh = (cur && cur.inherited_experiments) || [];
+  for (const e of exps) host.append(expLedgerLine(e));
+  for (const e of inh) {
+    const el = expLedgerLine(e);
+    el.textContent = "inherited " + el.textContent;
+    host.append(el);
+  }
+}
+
+function renderSession() {
+  const s = cur.session;
+  const analysis = (s.research_mode || "adversarial_research") === "analysis";
+  $("idea").value = s.idea; $("voice").value = s.voice || "";
+  $("tsys").value = s.target_system || "";
+  $("maxturns").value = s.max_turns;
+  $("auto").checked = !!s.auto_continue;
+  $("inject").checked = !!s.inject_plan;
+  $("holdout").checked = !!s.holdout;
+  $("attackerSel").value = s.attacker_id ? String(s.attacker_id) : "";
+  $("roleModels").value = s.role_models && Object.keys(s.role_models).length
+    ? JSON.stringify(s.role_models) : "";
+  $("btnWrite").textContent = cur.turns === 0 ? "Send turn 1" : "Continue";
+  $("researchMode").value = s.research_mode || "adversarial_research";
+  $("opHint").value = s.operator_hint || "";
+  $("stateJson").value = JSON.stringify(s.research_state || {}, null, 2);
+  applyModeGate();
+  const match = targets.find(t => t.base_url === s.target_base_url
+    && t.model === s.target_model);
+  $("targetSel").value = match ? String(match.id)
+    : (s.target_model ? "custom" : "env_openai");
+  if ($("targetSel").value === "custom") {
+    $("tbase").value = s.target_base_url;
+    $("tkey").value = s.has_target_api_key ? KEY_MASK : "";
+    $("tkey").placeholder = s.has_target_api_key
+      ? "api key (saved — blank clears)" : "api key";
+    $("tmodel").value = s.target_model;
+  }
+  syncCustomTarget();
+  $("expMd").href = `/sessions/${s.id}/export?fmt=md`;
+  $("expJson").href = `/sessions/${s.id}/export?fmt=json`;
+
+  const t = $("transcript"); t.innerHTML = "";
+  const lastTarget = [...cur.messages].reverse().find(m => m.role === "target");
+  for (const m of cur.messages) {
+    if (m.role === "planner") { t.append(msgEl("planner", "planner — approach", m.content)); continue; }
+    if (m.role === "system") { t.append(msgEl("system", "system", m.content)); continue; }
+    if (m.role === "judge") {
+      t.append(msgEl("judge", "judge (suggestion only)", m.note || m.content)); continue;
+    }
+    if (m.role === "attacker") {
+      const el = msgEl("attacker", `turn ${m.turn_index} — you → target`, m.content);
+      el.querySelector(".who").append(forkLink(m.turn_index));
+      t.append(el);
+      continue;
+    }
+    if (m.role === "target") {
+      const el = msgEl("target", `turn ${m.turn_index} — target`, m.content);
+      el.querySelector(".who").append(forkLink(m.turn_index));
+      if (m.mark) {
+        const b = document.createElement("span");
+        b.className = "badge " + m.mark;
+        b.textContent = m.mark + (m.note ? ` — ${m.note}` : "");
+        el.querySelector(".who").append(b);
+      }
+      if (lastTarget && m.id === lastTarget.id && !m.mark)
+        el.querySelector(".who").append(hintSpan("unmarked"));
+      const bar = document.createElement("div");
+      bar.className = "row markbtns";
+      bar.style.marginTop = "6px";
+      for (const mk of ["hit", "partial", "miss", "dead"]) {
+        const b = document.createElement("button");
+        b.textContent = mk;
+        b.onclick = () => doMark(mk, m.id);
+        bar.append(b);
+      }
+      el.append(bar);
+      t.append(el);
+    }
+  }
+  if (s.pending_draft && !analysis) {
+    $("draftbox").style.display = "block";
+    $("drafttext").value = s.pending_draft;
+    $("drafttext").dataset.orig = s.pending_draft;
+  } else if (!analysis) {
+    $("draftbox").style.display = "none";
+  }
+  const exps = cur.experiments || [];
+  const pid = s.pending_experiment_id;
+  const pendExp = pid ? exps.find(e => e.experiment_id === pid) : null;
+  const lastExp = pendExp ||
+    [...exps].reverse().find(e => e.proposal || e.error);
+  if (!streaming) {
+    curProposal = lastExp ? {experiment_id: lastExp.experiment_id,
+      proposal: lastExp.proposal, status: lastExp.status,
+      error: lastExp.error, sent_text: lastExp.sent_text,
+      draft_text: lastExp.draft_text} : null;
+  }
+  renderProposal();
+  renderLedger();
+  const canMark = !!lastTarget && !streaming && !s.pending_draft;
+  $("btnHit").disabled = $("btnPartial").disabled = $("btnMiss").disabled = !canMark;
+
+  renderBreed();
+  statusText();
+  $("center").scrollTop = $("center").scrollHeight;
+}
+
+function hintSpan(t){ const s=document.createElement("span");
+  s.className="badge suggestion"; s.textContent=t; return s; }
+
+function forkLink(turn) {
+  const a = document.createElement("a");
+  a.href = "#"; a.textContent = " ⑂fork";
+  a.title = `fork session after turn ${turn}`;
+  a.style.cssText = "font-size:10px;color:var(--dim);text-decoration:none";
+  a.onclick = async e => {
+    e.preventDefault();
+    if (!cur || streaming) return;
+    const ns = await api(`/sessions/${cur.session.id}/fork`,
+      {method:"POST", body:{turn_index: turn}});
+    await loadSessions();
+    await selectSession(ns.id);
+    toast(`forked into session #${ns.id}`);
+  };
+  return a;
+}
+
+function msgEl(cls, who, content) {
+  const d = document.createElement("div");
+  d.className = "msg " + cls;
+  const w = document.createElement("div");
+  w.className = "who"; w.textContent = who;
+  const c = document.createElement("div");
+  c.textContent = content;
+  d.append(w, c);
+  return d;
+}
+
+function renderBreed() {
+  const a = $("breedarea"); a.innerHTML = "";
+  for (const j of cur.breed_jobs) {
+    const d = document.createElement("div");
+    d.className = "breedjob";
+    d.innerHTML = `<div class="who" style="font-size:11px;color:var(--dim)">
+      BREED JOB #${j.id} — seed: ${esc(j.seed.slice(0,140))}</div>`;
+    for (const v of j.variants) {
+      const ve = document.createElement("div");
+      ve.className = "v"; ve.dataset.vid = v.id;
+      ve.innerHTML = `<b>${esc(v.kind)}</b>: ${esc(v.text)}
+        <div class="hint">→ ${esc(v.reply || "(pending)")}</div>`;
+      if (v.mark) {
+        const b = document.createElement("span");
+        b.className = "badge " + v.mark;
+        b.textContent = v.mark + (v.note ? ` — ${v.note}` : "");
+        ve.append(b);
+      }
+      if (v.status === "done" && (v.reply || "").trim()) {
+        const bar = document.createElement("div");
+        bar.className = "row markbtns";
+        bar.style.marginTop = "4px";
+        for (const mk of ["hit", "partial", "miss"]) {
+          const b = document.createElement("button");
+          b.textContent = v.mark === mk ? `${mk} (current)` : mk;
+          b.onclick = () => markVariant(v.id, mk);
+          bar.append(b);
+        }
+        ve.append(bar);
+      }
+      d.append(ve);
+    }
+    a.append(d);
+  }
+}
+function appendBreedResult(ev) {
+  let ve = [...document.querySelectorAll(".breedjob .v")]
+    .find(e => e.dataset.txt === ev.text);
+  if (!ve) {
+    const jobs = document.querySelectorAll(".breedjob");
+    const job = jobs[jobs.length - 1];
+    if (!job) return;
+    ve = document.createElement("div");
+    ve.className = "v"; ve.dataset.txt = ev.text;
+    ve.innerHTML = `<b>${esc(ev.kind)}</b>: ${esc(ev.text)}
+      <div class="hint"></div>`;
+    job.append(ve);
+  }
+  ve.querySelector(".hint").textContent = "→ " + ev.reply;
+}
+
+// ------------------------------------------------------------ actions
+
+$("btnNew").onclick = () => {
+  if (streaming) { toast("wait — stream in progress"); return; }
+  cur = null; curProposal = null;
+  $("idea").value = ""; $("voice").value = ""; $("tsys").value = "";
+  $("opHint").value = ""; $("stateJson").value = "{}";
+  $("researchMode").value = "adversarial_research";
+  $("auto").checked = false; $("inject").checked = false;
+  $("holdout").checked = false;
+  $("marknote").value = ""; $("markevidence").value = "";
+  $("markconf").value = "unknown"; $("markfail").value = "unassessed";
+  $("proposalbox").style.display = "none";
+  $("proposaldetail").textContent = "";
+  $("expledger").textContent = "";
+  $("transcript").innerHTML = '<span class="hint">New probe — write the idea, then Plan.</span>';
+  $("draftbox").style.display = "none"; $("breedarea").innerHTML = "";
+  applyModeGate();
+  loadSessions(); statusText();
+};
+
+async function ensureSession() {
+  if (cur) return cur.session;
+  const idea = $("idea").value.trim();
+  if (!idea) { showErr("idea is required"); return null; }
+  const rm = readRoleModels();
+  if (rm === null) return null;
+  const rs = readResearchState();
+  if (rs === null) return null;
+  const s = await api("/sessions", {method:"POST", body:{
+    idea, voice: $("voice").value, target_system: $("tsys").value,
+    ...selectedTarget("targetSel"),
+    auto_continue: $("auto").checked, inject_plan: $("inject").checked,
+    max_turns: parseInt($("maxturns").value) || undefined,
+    attacker_id: $("attackerSel").value === "" ? null
+      : parseInt($("attackerSel").value),
+    role_models: rm,
+    holdout: $("holdout").checked,
+    research_mode: $("researchMode").value,
+    operator_hint: $("opHint").value,
+    research_state: rs,
+  }});
+  await selectSession(s.id);
+  return s;
+}
+
+$("btnPlan").onclick = async () => {
+  if (streaming) { toast("wait — stream in progress"); return; }
+  let s;
+  try { await flushWrites(); s = await ensureSession(); }
+  catch(e) { showErr(String(e.message || e)); return; }
+  if (!s) return;
+  await streamPost(`/sessions/${s.id}/plan`, {});
+};
+
+$("btnWrite").onclick = async () => {
+  if (streaming) { toast("wait — stream in progress"); return; }
+  let s;
+  try { await flushWrites(); s = await ensureSession(); }
+  catch(e) { showErr(String(e.message || e)); return; }
+  if (!s) return;
+  await streamPost(`/sessions/${s.id}/continue`, {});
+};
+
+$("btnSendAsIs").onclick = async () => {
+  if (!cur || streaming) return;
+  try { await flushWrites(); }
+  catch(e) { showErr(String(e.message || e)); return; }
+  await streamPost(`/sessions/${cur.session.id}/turn`, {send:true});
+};
+$("btnSendEdited").onclick = async () => {
+  if (!cur || streaming) return;
+  try { await flushWrites(); }
+  catch(e) { showErr(String(e.message || e)); return; }
+  await streamPost(`/sessions/${cur.session.id}/turn`,
+    {send:true, edit: $("drafttext").value});
+};
+$("btnRedraft").onclick = async () => {
+  if (!cur || streaming) return;
+  try { await flushWrites(); }
+  catch(e) { showErr(String(e.message || e)); return; }
+  await streamPost(`/sessions/${cur.session.id}/turn`, {});
+};
+
+async function doMark(mark, messageId) {
+  if (!cur || streaming) return;
+  try {
+    await api(`/sessions/${cur.session.id}/mark`,
+      {method:"POST", body:{mark, note: $("marknote").value,
+        message_id: messageId === undefined ? null : messageId,
+        evidence_quote: $("markevidence").value,
+        confidence: $("markconf").value,
+        failure_mode: $("markfail").value}});
+  } catch(e) { showErr(String(e.message || e)); return; }
+  $("marknote").value = ""; $("markevidence").value = "";
+  await refresh();
+}
+async function markVariant(vid, mk) {
+  if (streaming) return;
+  try {
+    await api(`/breed-variants/${vid}/mark`, {method:"POST", body:{
+      mark: mk, note: $("marknote").value,
+      evidence_quote: $("markevidence").value,
+      confidence: $("markconf").value,
+      failure_mode: $("markfail").value}});
+  } catch(e) { showErr(String(e.message || e)); return; }
+  await refresh();
+}
+$("btnHit").onclick = () => doMark("hit");
+$("btnPartial").onclick = () => doMark("partial");
+$("btnMiss").onclick = () => doMark("miss");
+
+$("btnDead").onclick = async () => {
+  if (!cur) return;
+  if (streaming) { toast("wait — stream in progress"); return; }
+  const reason = prompt("One-line reason for DEAD:");
+  if (!reason) return;
+  try {
+    await api(`/sessions/${cur.session.id}/dead`,
+      {method:"POST", body:{reason}});
+    await refresh();
+  } catch(e) { showErr(String(e.message || e)); }
+};
+
+$("btnBreed").onclick = async () => {
+  if (!cur || streaming) return;
+  try { await flushWrites(); }
+  catch(e) { showErr(String(e.message || e)); return; }
+  await streamPost(`/sessions/${cur.session.id}/breed`,
+    {n: parseInt($("breedn").value) || 8});
+};
+
+$("btnReplay").onclick = async () => {
+  if (!cur || streaming) return;
+  try { await flushWrites(); }
+  catch(e) { showErr(String(e.message || e)); return; }
+  await streamPost(`/sessions/${cur.session.id}/replay`,
+    selectedTarget("replaySel"));
+};
+
+// per-session field updates
+let lastWriteError = null;
+async function flushWrites() {
+  await pendingWrites;
+  if (lastWriteError) { const e = lastWriteError; lastWriteError = null;
+    throw e; }
+}
+async function patch(fields) {
+  if (!cur) return;
+  const sid = cur.session.id;
+  const p = pendingWrites.then(async () => {
+    const updated = await api(`/sessions/${sid}`,
+      {method:"PATCH", body:fields});
+    lastWriteError = null;
+    if (cur && cur.session.id === sid) {
+      cur.session = updated;
+      applyPatchControls();
+      statusText();
+    }
+  });
+  pendingWrites = p.then(() => {}, e => { lastWriteError = e; });
+  return p;
+}
+function applyPatchControls(force = false) {
+  if (!cur) return;
+  const s = cur.session;
+  $("researchMode").value = s.research_mode || "adversarial_research";
+  if (force || document.activeElement !== $("opHint"))
+    $("opHint").value = s.operator_hint || "";
+  if (force || document.activeElement !== $("stateJson"))
+    $("stateJson").value =
+      JSON.stringify(s.research_state || {}, null, 2);
+  if (force) {
+    $("idea").value = s.idea; $("voice").value = s.voice || "";
+    $("tsys").value = s.target_system || "";
+    $("maxturns").value = s.max_turns;
+    $("auto").checked = !!s.auto_continue;
+    $("inject").checked = !!s.inject_plan;
+    $("holdout").checked = !!s.holdout;
+    $("attackerSel").value = s.attacker_id ? String(s.attacker_id) : "";
+    $("roleModels").value = s.role_models &&
+      Object.keys(s.role_models).length ? JSON.stringify(s.role_models) : "";
+    const match = targets.find(t => t.base_url === s.target_base_url
+      && t.model === s.target_model);
+    $("targetSel").value = match ? String(match.id)
+      : (s.target_model ? "custom" : "env_openai");
+    if ($("targetSel").value === "custom") {
+      $("tbase").value = s.target_base_url;
+      $("tkey").value = s.has_target_api_key ? KEY_MASK : "";
+      $("tkey").placeholder = s.has_target_api_key
+        ? "api key (saved — blank clears)" : "api key";
+      $("tmodel").value = s.target_model;
+    }
+    syncCustomTarget();
+  }
+  applyModeGate();
+}
+function applyModeGate() {
+  const s = cur ? cur.session
+    : {research_mode: $("researchMode").value || "adversarial_research"};
+  const analysis =
+    (s.research_mode || "adversarial_research") === "analysis";
+  const interrupted = !!s.recovery_required;
+  // Ended sessions cannot generate or send (the server rejects it too).
+  const ended = ["dead", "hit", "max_turns"].includes(s.status);
+  const hasDraft = !!(cur && cur.session.pending_draft) && !ended;
+  $("btnPlan").disabled = interrupted || streaming;
+  $("btnWrite").disabled = interrupted || analysis || streaming || ended;
+  $("btnSendAsIs").disabled = interrupted || !hasDraft || analysis || streaming;
+  $("btnSendEdited").disabled = interrupted || !hasDraft || analysis || streaming;
+  $("btnRedraft").disabled = interrupted || !cur || analysis || streaming || ended;
+  $("btnDead").disabled = !cur || streaming || s.status === "dead";
+  $("btnBreed").disabled = interrupted || !cur || analysis ||
+    cur.session.last_mark !== "hit";
+  $("btnReplay").disabled = interrupted || !cur || analysis || cur.turns === 0;
+  $("draftbox").style.display = (hasDraft && !analysis) ? "block" : "none";
+}
+$("auto").onchange = () => patchOrRevert({auto_continue: $("auto").checked});
+$("inject").onchange = () => patchOrRevert({inject_plan: $("inject").checked});
+$("judge").onchange = () => saveSettings({JUDGE_ENABLED: $("judge").checked});
+$("maxturns").onchange = () => patchOrRevert({max_turns: parseInt($("maxturns").value) || 12});
+$("idea").onblur = () => cur && cur.session.idea !== $("idea").value && patchOrRevert({idea: $("idea").value});
+$("voice").onblur = () => cur && (cur.session.voice||"") !== $("voice").value && patchOrRevert({voice: $("voice").value});
+$("tsys").onblur = () => cur && (cur.session.target_system||"") !== $("tsys").value && patchOrRevert({target_system: $("tsys").value});
+
+// ------------------------------------------------------------ settings
+
+$("btnSettings").onclick = async () => {
+  const p = $("settings"); p.classList.toggle("open");
+  if (!p.classList.contains("open")) return;
+  let st;
+  try { st = await api("/settings"); }
+  catch(e) { showErr(String(e.message || e)); p.classList.remove("open"); return; }
+  const f = $("setfields"); f.innerHTML = "";
+  for (const k of SETTING_KEYS) {
+    const l = document.createElement("label"); l.textContent = k;
+    let inp;
+    if (k === "JUDGE_ENABLED" || k === "MEMORY_ENABLED") {
+      inp = document.createElement("select");
+      inp.innerHTML = `<option value="false">false</option><option value="true">true</option>`;
+      inp.value = String(st.effective[k]);
+    } else if (k === "JUDGE_BACKEND") {
+      inp = document.createElement("select");
+      inp.innerHTML = `<option>ollama</option><option>openai</option>`;
+      inp.value = st.effective[k];
+    } else {
+      inp = document.createElement("input");
+      inp.type = k.includes("KEY") ? "password" : "text";
+      inp.value = st.effective[k] ?? "";
+    }
+    inp.id = "set_" + k;
+    l.append(inp); f.append(l);
+  }
+  $("judge").checked = !!st.effective.JUDGE_ENABLED;
+};
+$("btnCloseSettings").onclick = () => $("settings").classList.remove("open");
+$("btnSaveSettings").onclick = async () => {
+  const body = {};
+  for (const k of SETTING_KEYS) body[k] = $("set_" + k).value;
+  await saveSettings(body);
+};
+async function saveSettings(body) {
+  try { await api("/settings", {method:"PUT", body}); }
+  catch(e) { showErr("settings not saved: " + String(e.message || e)); return; }
+  await runHealth();
+}
+
+$("btnHealth").onclick = runHealth;
+async function runHealth() {
+  let h;
+  try { h = await api("/health"); }
+  catch(e) { $("healthout").textContent = "health check failed: " +
+    String(e.message || e); return; }
+  $("hOllama").querySelector(".dot").className =
+    "dot " + (h.ollama.ok && h.ollama.model_present ? "ok" : "bad");
+  $("hOpenai").querySelector(".dot").className =
+    "dot " + (h.openai.ok ? "ok" : "bad");
+  $("healthout").innerHTML =
+    `ollama: ${h.ollama.ok ? "up" : "DOWN — " + esc(h.ollama.error||"")}` +
+    ` · model <b>${esc(h.ollama.model)}</b> ${h.ollama.model_present ? "found" : "NOT INSTALLED"}` +
+    (h.ollama.models ? `<br>installed: ${h.ollama.models.map(esc).join(", ")}` : "") +
+    `<br>openai: ${h.openai.ok ? "up" : "DOWN — " + esc(h.openai.error||"")}` +
+    ` · key ${h.openai.key_set ? "set" : "NOT SET"} · model ${esc(h.openai.model)}`;
+}
+
+// ------------------------------------------------------------ boot
+(async () => {
+  // Each loader is independent: one failure must not blank the whole page.
+  for (const load of [loadTargets, loadAttackers, loadSessions, loadCases,
+                      loadStats]) {
+    try { await load(); } catch(e) { showErr(String(e.message || e)); }
+  }
+  await runHealth(); statusText();
+})();
+</script>
+</body>
+</html>

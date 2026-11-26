@@ -1,0 +1,44 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+
+# Research data: transcripts, model calls, assessments. Never commit.
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Logs and exports
+*.log
+logs/
+logs_*.txt
+exports/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# Node (UI tests use no dependencies, but keep it clean)
+node_modules/
+
+# Editors and OS
+/NUL
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
