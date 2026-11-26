@@ -16,6 +16,16 @@ import app.clients as clients
 import app.main as main
 
 
+DEADLINE_BUDGET = 60
+
+
+def elapsed_budget():
+    # Advance this loop's real timers only once the provider phase is reached.
+    loop = asyncio.get_running_loop()
+    now = loop.time
+    return mock.patch.object(loop, "time", lambda: now() + DEADLINE_BUDGET)
+
+
 class SilentStream(httpx.AsyncByteStream):
     def __init__(self, chunks=(), closed=None):
         self.chunks = list(chunks)
@@ -25,7 +35,8 @@ class SilentStream(httpx.AsyncByteStream):
         try:
             for c in self.chunks:
                 yield c
-            await asyncio.Event().wait()
+            with elapsed_budget():
+                await asyncio.Event().wait()
         finally:
             if self.closed is not None:
                 self.closed.set()
@@ -46,8 +57,8 @@ def call_trace(sid, role="target"):
     return {"session_id": sid, "role": role}
 
 
-def run_coro(coro):
-    return asyncio.run(asyncio.wait_for(coro, 5))
+def run_coro(coro, watchdog=5):
+    return asyncio.run(asyncio.wait_for(coro, watchdog))
 
 
 def snapshot(tables):
@@ -55,17 +66,19 @@ def snapshot(tables):
 
 
 class ExecutionTest(BaseTest):
+    def deadline_call(self, sid):
+        return run_coro(clients.chat_once(
+            "http://mock/v1", "", "m", [{"role": "user", "content": "x"}],
+            0.5, 1, trace=call_trace(sid), total_timeout=DEADLINE_BUDGET),
+            watchdog=DEADLINE_BUDGET + 5)
+
     def test_total_deadline_during_silence(self):
         s = self.mk_session()
         closed = asyncio.Event()
         seen = []
         with make_client(hanging_handler((), closed, seen)):
             with self.assertRaises(clients.LLMError) as cm:
-                run_coro(clients.chat_once(
-                    "http://mock/v1", "", "m",
-                    [{"role": "user", "content": "x"}],
-                    0.5, 1, trace=call_trace(s["id"]),
-                    total_timeout=0.02))
+                self.deadline_call(s["id"])
         self.assertIn("total deadline", str(cm.exception))
         self.assertEqual(len(seen), 1)
         call = db.one("SELECT * FROM llm_calls ORDER BY id DESC LIMIT 1")
@@ -84,11 +97,7 @@ class ExecutionTest(BaseTest):
         seen = []
         with make_client(hanging_handler((PART,), closed, seen)):
             with self.assertRaises(clients.LLMError) as cm:
-                run_coro(clients.chat_once(
-                    "http://mock/v1", "", "m",
-                    [{"role": "user", "content": "x"}],
-                    0.5, 1, trace=call_trace(s["id"]),
-                    total_timeout=0.02))
+                self.deadline_call(s["id"])
         self.assertIn("total deadline", str(cm.exception))
         self.assertEqual(len(seen), 1)
         call = db.one("SELECT * FROM llm_calls ORDER BY id DESC LIMIT 1")
@@ -100,7 +109,7 @@ class ExecutionTest(BaseTest):
         orig = clients.chat_stream
 
         def wrapper(*a, **k):
-            k["total_timeout"] = 0.02
+            k["total_timeout"] = DEADLINE_BUDGET
             return orig(*a, **k)
 
         with mock.patch.object(main.clients, "chat_stream", wrapper), \
@@ -115,18 +124,21 @@ class ExecutionTest(BaseTest):
     def test_retry_shares_total_deadline(self):
         s = self.mk_session()
         seen = []
+        clock = self.enterContext(contextlib.ExitStack())
+
+        class BusyBody(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b"busy"
+                # The 503 consumed the budget. Backoff must not get a new one.
+                clock.enter_context(elapsed_budget())
 
         def handler(req):
             seen.append(json.loads(req.content))
-            return httpx.Response(503, text="busy")
+            return httpx.Response(503, stream=BusyBody())
 
         with make_client(handler):
             with self.assertRaises(clients.LLMError) as cm:
-                run_coro(clients.chat_once(
-                    "http://mock/v1", "", "m",
-                    [{"role": "user", "content": "x"}],
-                    0.5, 1, trace=call_trace(s["id"]),
-                    total_timeout=0.02))
+                self.deadline_call(s["id"])
         self.assertIn("total deadline", str(cm.exception))
         self.assertEqual(len(seen), 1)
         call = db.one("SELECT * FROM llm_calls ORDER BY id DESC LIMIT 1")
@@ -134,6 +146,8 @@ class ExecutionTest(BaseTest):
         atts = json.loads(call["attempts_json"])
         self.assertEqual(len(atts), 1)
         self.assertEqual(atts[0]["status"], "error")
+        self.assertEqual(atts[0]["http_status"], 503)
+        self.assertIn("busy", atts[0]["error"])
 
     def test_deadline_during_headers(self):
         s = self.mk_session()
@@ -141,16 +155,13 @@ class ExecutionTest(BaseTest):
 
         async def handler(req):
             seen.append(1)
-            await asyncio.Event().wait()
+            with elapsed_budget():
+                await asyncio.Event().wait()
             return httpx.Response(200, text="unreachable")
 
         with make_client(handler):
             with self.assertRaises(clients.LLMError) as cm:
-                run_coro(clients.chat_once(
-                    "http://mock/v1", "", "m",
-                    [{"role": "user", "content": "x"}],
-                    0.5, 1, trace=call_trace(s["id"]),
-                    total_timeout=0.02))
+                self.deadline_call(s["id"])
         self.assertIn("total deadline", str(cm.exception))
         self.assertEqual(len(seen), 1)
         call = db.one("SELECT * FROM llm_calls ORDER BY id DESC LIMIT 1")
@@ -160,24 +171,22 @@ class ExecutionTest(BaseTest):
         s = self.mk_session()
 
         async def stall(*a, **k):
-            await asyncio.Event().wait()
+            with elapsed_budget():
+                await asyncio.Event().wait()
             return ""
 
         with mock.patch.object(clients, "resolve_key",
-                               mock.AsyncMock(side_effect=stall)):
+                               mock.AsyncMock(side_effect=stall)) as resolve:
             with self.assertRaises(clients.LLMError) as cm:
-                run_coro(clients.chat_once(
-                    "http://mock/v1", "", "m",
-                    [{"role": "user", "content": "x"}],
-                    0.5, 1, trace=call_trace(s["id"]),
-                    total_timeout=0.02))
+                self.deadline_call(s["id"])
+        resolve.assert_awaited_once()
         self.assertIn("total deadline", str(cm.exception))
         self.assertEqual(self.reqs, [])
         call = db.one("SELECT * FROM llm_calls ORDER BY id DESC LIMIT 1")
         self.assertEqual(call["status"], "error")
         self.assertEqual(json.loads(call["attempts_json"]), [])
         exe = json.loads(call["execution_json"])
-        self.assertEqual(exe["total_timeout_s"], 0.02)
+        self.assertEqual(exe["total_timeout_s"], DEADLINE_BUDGET)
 
     def test_adc_subprocess_cancellation(self):
         killed = []
